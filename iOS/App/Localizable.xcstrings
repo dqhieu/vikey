@@ -133,6 +133,23 @@
         }
       }
     },
+    "Bố cục phím" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Key layout"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bố cục phím"
+          }
+        }
+      }
+    },
     "Bộ gõ thông thường" : {
       "localizations" : {
         "en" : {
@@ -854,6 +871,39 @@
         }
       }
     },
+    "Tách đôi, lượn sóng" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Split wave"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tách đôi, lượn sóng"
+          }
+        }
+      }
+    },
+    "Tách đôi, lượn sóng: các hàng chữ tách làm hai nửa, mỗi nửa cong theo đường quét của ngón cái, để hai ngón cái với tới phím dễ hơn khi gõ bằng hai tay." : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Split wave: the letter rows part in the middle, and each half curves along the sweep of your thumb, so both thumbs reach the keys more easily when you type with two hands."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tách đôi, lượn sóng: các hàng chữ tách làm hai nửa, mỗi nửa cong theo đường quét của ngón cái, để hai ngón cái với tới phím dễ hơn khi gõ bằng hai tay."
+          }
+        }
+      }
+    },
     "Tạm dừng 5 giây" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -998,6 +1048,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Thử ngay"
+          }
+        }
+      }
+    },
+    "Thường" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standard"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thường"
           }
         }
       }

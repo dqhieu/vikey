@@ -150,8 +150,17 @@ final class KeyboardView: UIView {
     }
     static func keyboardHeight(compactHeight: Bool) -> CGFloat {
         let m = metrics(compactHeight: compactHeight)
-        return m.top + 3 * m.pitch + m.keyH + m.bottom
+        return m.top + 3 * m.pitch + m.keyH + m.bottom + waveDrop(compactHeight: compactHeight)
     }
+    /// Split wave (Vikey app › Bàn phím › Bố cục phím): the three rows above the space bar part in the middle, and
+    /// each half of every row curves along the sweep of its thumb, which pivots at the phone's bottom corner: the outer
+    /// keys stay where they are, the keys toward the middle sit lower and tilt along the arc. The space bar, across the
+    /// middle, stays level at the curve's lowest point. The keyboard is taller by the drop.
+    static var splitWave = false
+    /// How much lower the innermost keys sit than the outermost (the bottom row moves down by as much).
+    static func waveDrop(compactHeight: Bool) -> CGFloat { splitWave ? (compactHeight ? 6 : 10) : 0 }
+    /// The gap between the two halves.
+    static func splitGap(width: CGFloat) -> CGFloat { splitWave ? max(20, (width * 0.06).rounded()) : 0 }
     private var compactHeight: Bool { traitCollection.verticalSizeClass == .compact }
 
     override init(frame: CGRect) {
@@ -182,6 +191,8 @@ final class KeyboardView: UIView {
         case (.letters, .twitter): bottom += [.space, .char("@"), .char("#")]
         default: bottom.append(.space)
         }
+        // split wave: a space bar in each half, one under each thumb (Hieu)
+        if Self.splitWave && layer_ != .numpad, let i = bottom.firstIndex(of: .space) { bottom.insert(.space, at: i) }
         bottom.append(.returnKey)
         switch layer_ {
         case .numpad:
@@ -194,7 +205,12 @@ final class KeyboardView: UIView {
         }
     }
 
+    /// The split wave setting changed under a keyboard already built: the space bar is one key or two.
+    func applySplitWave() { if builtSplit != Self.splitWave { rebuild() } }
+    private var builtSplit = false
+
     private func rebuild() {
+        builtSplit = Self.splitWave
         keys.forEach { $0.view.removeFromSuperview() }
         keys = []
         globeButton?.removeFromSuperview(); globeButton = nil
@@ -235,7 +251,9 @@ final class KeyboardView: UIView {
         // the side margin and the gaps don't scale, the letter keys take the rest; function keys grow with the width
         let s = W / 402                       // older proportions still used for the less-measured pieces
         let side: CGFloat = 6.67, gap: CGFloat = 6
-        let key = (W - 2 * side - 9 * gap) / 10
+        let split = layer_ == .numpad ? 0 : Self.splitGap(width: W), drop = Self.waveDrop(compactHeight: compactHeight)
+        let key = (W - 2 * side - 9 * gap - split) / 10
+        func part(_ i: Int) -> CGFloat { i >= 5 ? split : 0 }   // the right half starts at the 6th key (y, h, n)
         func lerp(_ at402: CGFloat, _ at440: CGFloat) -> CGFloat { at402 + (W - 402) * (at440 - at402) / 38 }
         let rows = rowKinds()
         var frames: [CGRect] = []
@@ -254,13 +272,13 @@ final class KeyboardView: UIView {
             func rect(_ x: CGFloat, _ w: CGFloat) -> CGRect { CGRect(x: x, y: y, width: w, height: m.keyH) }
             switch r {
             case 0:
-                for i in 0..<row.count { frames.append(rect(side + CGFloat(i) * (key + gap), key)) }
+                for i in 0..<row.count { frames.append(rect(side + CGFloat(i) * (key + gap) + part(i), key)) }
             case 1:
                 if row.count == 9 {
                     let x0 = side + (key + gap) / 2
-                    for i in 0..<9 { frames.append(rect(x0 + CGFloat(i) * (key + gap), key)) }
+                    for i in 0..<9 { frames.append(rect(x0 + CGFloat(i) * (key + gap) + part(i), key)) }
                 } else {
-                    for i in 0..<row.count { frames.append(rect(side + CGFloat(i) * (key + gap), key)) }
+                    for i in 0..<row.count { frames.append(rect(side + CGFloat(i) * (key + gap) + part(i), key)) }
                 }
             case 2:
                 let fn = lerp(45.5, 50.17)   // shift and delete: 45.33/45.67 at 402, 50.0/50.33 at 440
@@ -268,11 +286,12 @@ final class KeyboardView: UIView {
                 let inner = row.count - 2
                 if inner == 7 {
                     let x0 = side + (key + gap) * 1.5
-                    for i in 0..<7 { frames.append(rect(x0 + CGFloat(i) * (key + gap), key)) }
-                } else {   // 5 wide punctuation keys between the function keys
+                    // split wave: b goes to the right hand (Hieu), so the gap is after v here, not after the 5th key
+                    for i in 0..<7 { frames.append(rect(x0 + CGFloat(i) * (key + gap) + part(i + 1), key)) }
+                } else {   // 5 wide punctuation keys between the function keys (split: 2 | 3, the gap left of ?)
                     let left = side + fn + gap * 2.5, right = W - side - fn - gap * 2.5
-                    let w = (right - left - CGFloat(inner - 1) * gap) / CGFloat(inner)
-                    for i in 0..<inner { frames.append(rect(left + CGFloat(i) * (w + gap), w)) }
+                    let w = (right - left - CGFloat(inner - 1) * gap - split) / CGFloat(inner)
+                    for i in 0..<inner { frames.append(rect(left + CGFloat(i) * (w + gap) + (i >= inner / 2 ? split : 0), w)) }
                 }
                 frames.append(rect(W - side - fn, fn))
             default:
@@ -281,14 +300,19 @@ final class KeyboardView: UIView {
                 let fixed = row.filter { if case .char = $0 { return false }; return $0 != .space && $0 != .returnKey }.count
                 let charKeys = row.filter { if case .char = $0 { return true }; return false }.count
                 let hasSpace = row.contains(.space)
+                let spaces = row.filter { $0 == .space }.count
+                var spaceW: CGFloat = 0
                 // without a space bar (URL fields) the extra keys share the room; with one they are small
                 let charW: CGFloat = hasSpace ? small : (W - 2 * side - ret - CGFloat(fixed) * (small + gap) - CGFloat(charKeys) * gap) / CGFloat(max(1, charKeys))
                 for kind in row {
                     switch kind {
                     case .space:
                         let after = CGFloat(charKeys) * (small + gap)
-                        let w = W - side - ret - gap - x - after
-                        frames.append(rect(x, w)); x += w + gap
+                        let room = W - side - ret - gap - x - after
+                        if spaces == 2 {   // split wave: the room shared by two space bars, the halves' gap between them
+                            if spaceW == 0 { spaceW = (room - gap - split) / 2; frames.append(rect(x, spaceW)); x += spaceW + gap + split }
+                            else { frames.append(rect(x, spaceW)); x += spaceW + gap }
+                        } else { frames.append(rect(x, room)); x += room + gap }
                     case .returnKey:
                         frames.append(rect(W - side - ret, ret))
                     case .language where langTop:   // up in the strip's corner: the bottom row gets its room
@@ -303,6 +327,32 @@ final class KeyboardView: UIView {
                 }
             }
         }
+        }
+        // the wave: each half sinks and tilts toward the middle, along its thumb's arc, the bottom row too
+        var angles = [CGFloat](repeating: 0, count: frames.count)
+        if drop > 0 && layer_ != .numpad {
+            let reach = (W - split) / 2 - side   // outer edge → the inner edge of a half
+            var i0 = 0
+            for (r, row) in rows.enumerated() {
+                let idx = Array(i0..<min(i0 + row.count, frames.count)); i0 += row.count
+                // which half a key is in: by the row's split (the stagger puts the upper rows' gaps right of the middle,
+                // and the space bars' gap too: Return is wider than 123); a row without one (URL fields have no space
+                // bar) by the middle, where a key across it stays level at the curve's lowest point
+                var splitX = W / 2, parted = false
+                if idx.count > 1, let j = idx.dropLast().max(by: { frames[$0 + 1].minX - frames[$0].maxX < frames[$1 + 1].minX - frames[$1].maxX }),
+                   frames[j + 1].minX - frames[j].maxX >= split {
+                    splitX = (frames[j].maxX + frames[j + 1].minX) / 2; parted = true
+                }
+                for i in idx {
+                    if r == 3, row[i - idx[0]] == .language, langTop { continue }   // up in the strip's corner
+                    let f = frames[i]
+                    if !parted && f.minX < W / 2 && f.maxX > W / 2 { frames[i].origin.y += drop; continue }
+                    let left = f.midX < splitX
+                    let u = min(max((left ? f.midX - side : W - side - f.midX) / reach, 0), 1)
+                    frames[i].origin.y += drop * u * u
+                    angles[i] = atan(2 * drop * u / reach) * (left ? 1 : -1)   // the curve's tangent: (drop·u²)' = 2·drop·u / reach
+                }
+            }
         }
         let dh = Self.diagH(compactHeight: compactHeight)
         diagLabel.frame = CGRect(x: 8, y: 2, width: W - 16, height: max(dh - 4, 20))
@@ -327,8 +377,10 @@ final class KeyboardView: UIView {
         }
         letterRects = []; letterCaps = [:]
         for i in keys.indices where i < frames.count {
-            keys[i].def.frame = frames[i]
+            keys[i].def.frame = frames[i]   // level: touches and the fat-finger model use it, the tilt is only drawn
+            keys[i].view.transform = .identity
             keys[i].view.frame = frames[i]
+            if angles[i] != 0 { keys[i].view.transform = CGAffineTransform(rotationAngle: angles[i]) }
             // a narrow space bar (email and Twitter fields, with Paste) shows no "Tiếng…": a blank bar reads better (Hieu)
             if keys[i].def.kind == .space { keys[i].view.label.isHidden = frames[i].width < Self.spaceLabelMinWidth }
             if keys[i].def.kind == .globe { globeButton?.frame = frames[i].insetBy(dx: -gap / 2, dy: -6) }
@@ -474,12 +526,13 @@ final class KeyboardView: UIView {
 
     func capForTests(at p: CGPoint) -> KeyCap? { cap(at: p) }
     private func cap(at p: CGPoint) -> KeyCap? {
-        for (_, v) in keys where !v.isHidden && v.frame.insetBy(dx: -3, dy: -5.5).contains(p) { return v }
+        // the keys' level frames: a tilted key's view frame is its bounding box, wider than the key
+        for (d, v) in keys where !v.isHidden && d.frame.insetBy(dx: -3, dy: -5.5).contains(p) { return v }
         // the strip is not a key: a tap on it must never type the letter below
         if !bar.isHidden, p.y < bar.frame.maxY { return nil }
         var best: KeyCap?; var bestD = CGFloat.greatestFiniteMagnitude
-        for (_, v) in keys where !v.isHidden {
-            let f = v.frame.insetBy(dx: -3, dy: -5.5)
+        for (d, v) in keys where !v.isHidden {
+            let f = d.frame.insetBy(dx: -3, dy: -5.5)
             let dx = max(f.minX - p.x, 0, p.x - f.maxX), dy = max(f.minY - p.y, 0, p.y - f.maxY)
             let d = dx * dx + dy * dy
             if d < bestD { bestD = d; best = v }
@@ -487,6 +540,7 @@ final class KeyboardView: UIView {
         return bestD < 44 * 44 ? best : nil   // edges and gaps belong to the nearest key, like the system keyboard
     }
     private func kind(of cap: KeyCap) -> KeyKind? { keys.first { $0.view === cap }?.def.kind }
+    private func levelFrame(of cap: KeyCap) -> CGRect { keys.first { $0.view === cap }?.def.frame ?? cap.frame }
 
     private var lastHaptic: CFTimeInterval = 0
     /// One vibration per key press at most (overlapping touches in fast typing must not double up).
@@ -565,7 +619,7 @@ final class KeyboardView: UIView {
         guard let k = kind(of: current), k != .backspace, k != .shift else { return }
         // a tap wobbles: keep the key it started on unless the finger really slid onto another one
         guard slideFromLayer || hypot(p.x - touchStart.x, p.y - touchStart.y) > 14 else { return }
-        guard let c = cap(at: p), c !== current, c.frame.insetBy(dx: 2, dy: 2).contains(p),
+        guard let c = cap(at: p), c !== current, levelFrame(of: c).insetBy(dx: 2, dy: 2).contains(p),
               let nk = kind(of: c), nk != .globe, nk != .backspace, nk != .shift else { return }
         release(current)
         touchKey = c
@@ -753,7 +807,9 @@ final class KeyPopup: UIView {
 
     func show(over key: KeyCap, in parent: UIView) {
         label.text = key.label.text
-        let k = key.frame
+        transform = .identity
+        // the key's level frame (center and bounds ignore a split-wave tilt); the balloon is tilted with it at the end
+        let k = CGRect(x: key.center.x - key.bounds.width / 2, y: key.center.y - key.bounds.height / 2, width: key.bounds.width, height: key.bounds.height)
         let extra: CGFloat = 13, bubbleH: CGFloat = 54
         var bubble = CGRect(x: k.minX - extra, y: k.minY - bubbleH + 6, width: k.width + 2 * extra, height: bubbleH)
         // keep the bubble on screen at the left and right edges
@@ -769,6 +825,7 @@ final class KeyPopup: UIView {
             shape.shadowPath = path.cgPath
             label.font = .systemFont(ofSize: 30, weight: .regular)
             label.frame = CGRect(x: 0, y: 2, width: r.width, height: r.height * 0.7)
+            tilt(like: key)
             isHidden = false
             parent.bringSubviewToFront(self)
             return
@@ -796,8 +853,17 @@ final class KeyPopup: UIView {
         shape.path = path.cgPath
         shape.shadowPath = path.cgPath
         label.frame = CGRect(x: b.minX, y: b.minY + 2, width: b.width, height: b.height - 8)
+        tilt(like: key)
         isHidden = false
         parent.bringSubviewToFront(self)
+    }
+
+    /// A tilted key (split wave): the balloon turns with it, about the key's centre.
+    private func tilt(like key: KeyCap) {
+        guard !key.transform.isIdentity else { return }
+        let d = CGPoint(x: key.center.x - center.x, y: key.center.y - center.y)
+        transform = CGAffineTransform(translationX: d.x, y: d.y)
+            .rotated(by: atan2(key.transform.b, key.transform.a)).translatedBy(x: -d.x, y: -d.y)
     }
 }
 

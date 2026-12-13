@@ -195,6 +195,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         suggestionsOn = d.bool(forKey: VKSettings.Key.suggestions)
         autoCorrectOn = d.bool(forKey: VKSettings.Key.autoCorrect)
         KeyboardView.barOn = suggestionsOn   // auto-correct alone works without the strip
+        KeyboardView.splitWave = d.integer(forKey: VKSettings.Key.keyLayout) == 1
+        keyboard?.applySplitWave()
         Diag.on = d.bool(forKey: VKSettings.Key.diagnostics)
         keyboard?.diagnostics = Diag.on ? String(localized: "Gõ để xem thông số") : nil
         let browsingEmoji = emojiView.map { !$0.isHidden && !$0.searching } ?? false

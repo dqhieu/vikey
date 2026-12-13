@@ -321,3 +321,109 @@ final class KeyTintTests: XCTestCase {
         XCTAssertEqual(b, b0, accuracy: 0.01, "pressed shift stays blue, not white")
     }
 }
+
+/// Split wave (Vikey app › Bàn phím › Bố cục phím): two halves, each curving along its thumb's arc.
+final class SplitWaveLayoutTests: XCTestCase {
+    override func setUp() { super.setUp(); KeyboardView.langStyle = 0 }   // VI/EN in the bottom row, whatever ran before
+    override func tearDown() { KeyboardView.splitWave = false; KeyboardView.barOn = false; super.tearDown() }
+
+    private func make(_ layer: KeyboardView.Layer = .letters, width: CGFloat = 402, dark: Bool = false, name: String? = nil) -> KeyboardView {
+        let kb = KeyboardView(frame: CGRect(x: 0, y: 0, width: width, height: KeyboardView.keyboardHeight(compactHeight: false)))
+        kb.layer_ = layer
+        kb.dark = dark
+        kb.overrideUserInterfaceStyle = dark ? .dark : .light
+        kb.backgroundColor = dark ? UIColor(red: 0.09, green: 0.09, blue: 0.12, alpha: 1) : UIColor(red: 0.82, green: 0.83, blue: 0.86, alpha: 1)
+        kb.layoutIfNeeded()
+        if let name {
+            let img = UIGraphicsImageRenderer(bounds: kb.bounds).image { ctx in kb.layer.render(in: ctx.cgContext) }
+            try? FileManager.default.createDirectory(atPath: "/tmp/claude-501/layouts", withIntermediateDirectories: true)
+            try? img.pngData()?.write(to: URL(fileURLWithPath: "/tmp/claude-501/layouts/\(name).png"))
+        }
+        return kb
+    }
+    private func cap(_ kb: KeyboardView, _ t: String) -> KeyCap? { kb.subviews.compactMap { $0 as? KeyCap }.first { $0.label.text == t } }
+    /// The key's level frame (a tilted view's frame is its bounding box).
+    private func level(_ c: KeyCap) -> CGRect { CGRect(x: c.center.x - c.bounds.width / 2, y: c.center.y - c.bounds.height / 2, width: c.bounds.width, height: c.bounds.height) }
+    private func angle(_ c: KeyCap) -> CGFloat { atan2(c.transform.b, c.transform.a) }
+
+    func testOffByDefault() {
+        XCTAssertFalse(KeyboardView.splitWave)
+        let kb = make()
+        XCTAssertTrue(kb.subviews.compactMap { $0 as? KeyCap }.allSatisfy { $0.transform.isIdentity }, "no key tilted")
+    }
+
+    func testHalvesPartAndCurve() throws {
+        KeyboardView.barOn = true
+        let flatHeight = KeyboardView.keyboardHeight(compactHeight: false)
+        let flat = make()
+        KeyboardView.splitWave = true
+        XCTAssertEqual(KeyboardView.keyboardHeight(compactHeight: false), flatHeight + KeyboardView.waveDrop(compactHeight: false), "taller by the drop")
+        let kb = make(name: "splitwave_letters")
+        let split = KeyboardView.splitGap(width: 402), drop = KeyboardView.waveDrop(compactHeight: false)
+        func f(_ t: String) throws -> CGRect { level(try XCTUnwrap(cap(kb, t), t)) }
+        // the halves part between t|y, g|h, v|b (b goes to the right hand)
+        for (l, r) in [("t", "y"), ("g", "h"), ("v", "b")] {
+            XCTAssertEqual(try f(r).minX - f(l).maxX, 6 + split, accuracy: 0.5, "\(l)|\(r) gap")
+        }
+        // outer keys stay put, the keys toward the middle sink, the halves mirror each other
+        let q0 = level(try XCTUnwrap(cap(flat, "q")))
+        XCTAssertEqual(try f("q").minY, q0.minY, accuracy: 1.5, "q barely moves")
+        XCTAssertGreaterThan(try f("t").minY, try f("q").minY + drop * 0.6, "t sinks")
+        XCTAssertEqual(try f("q").minY, try f("p").minY, accuracy: 0.5, "q and p mirror")
+        XCTAssertEqual(try f("t").minY, try f("y").minY, accuracy: 0.5, "t and y mirror")
+        XCTAssertGreaterThan(angle(try XCTUnwrap(cap(kb, "t"))), 0.03, "the left half tilts down toward the middle")
+        XCTAssertLessThan(angle(try XCTUnwrap(cap(kb, "y"))), -0.03, "the right half mirrors it")
+        XCTAssertEqual(angle(try XCTUnwrap(cap(kb, "t"))), -angle(try XCTUnwrap(cap(kb, "y"))), accuracy: 0.001)
+        XCTAssertLessThan(angle(try XCTUnwrap(cap(kb, "b"))), -0.03, "b tilts with the right half")
+        // everything inside the keyboard, no two keys overlap, each key's centre types it
+        let all = kb.subviews.compactMap { $0 as? KeyCap }.filter { !$0.isHidden }
+        for c in all {
+            let r = level(c)
+            XCTAssertTrue(kb.bounds.contains(r), "\(c.label.text ?? "?") inside")
+            XCTAssertTrue(kb.capForTests(at: CGPoint(x: r.midX, y: r.midY)) === c, "\(c.label.text ?? "?") centre types it")
+            for o in all where o !== c { XCTAssertFalse(r.insetBy(dx: 1, dy: 1).intersects(level(o)), "\(c.label.text ?? "?") overlaps \(o.label.text ?? "?")") }
+        }
+        // the bottom row curves too: 123 and return barely move, VI sinks and tilts, a space bar in each half
+        let space0 = level(try XCTUnwrap(cap(flat, flat.languageTitle)))
+        XCTAssertEqual(flat.subviews.compactMap { $0 as? KeyCap }.filter { $0.label.text == flat.languageTitle }.count, 1, "off: one space bar")
+        let spaces = kb.subviews.compactMap { $0 as? KeyCap }.filter { $0.label.text == kb.languageTitle }.sorted { $0.center.x < $1.center.x }
+        XCTAssertEqual(spaces.count, 2, "a space bar in each half")
+        let ls = level(spaces[0]), rs = level(spaces[1])
+        XCTAssertEqual(ls.width, rs.width, accuracy: 0.5, "the same size")
+        XCTAssertEqual(rs.minX - ls.maxX, 6 + split, accuracy: 0.5, "the halves' gap between them")
+        XCTAssertGreaterThan(angle(spaces[0]), 0.02); XCTAssertLessThan(angle(spaces[1]), -0.02)
+        for sp in [ls, rs] { XCTAssertLessThanOrEqual(sp.maxY, kb.bounds.height - 3 + 0.5, "the usual bottom margin at most") }
+        let n123 = try f("123"), vi = try f("VI")
+        XCTAssertEqual(n123.minY, space0.minY, accuracy: 1, "123 stays put")
+        XCTAssertGreaterThan(vi.minY, n123.minY + drop * 0.3, "VI sinks")
+        XCTAssertGreaterThan(angle(try XCTUnwrap(cap(kb, "VI"))), 0.02, "VI tilts with the left half")
+        let ret = try XCTUnwrap(kb.subviews.compactMap { $0 as? KeyCap }.first { $0.icon.image?.description.contains("system: return") == true })
+        XCTAssertLessThan(angle(ret), 0, "return tilts with the right half")
+        // either space bar types a space
+        let caps = kb.subviews.compactMap { $0 as? KeyCap }
+        XCTAssertTrue(caps.contains { kb.capForTests(at: CGPoint(x: ls.midX, y: ls.midY)) === $0 && $0 === spaces[0] })
+        XCTAssertTrue(caps.contains { kb.capForTests(at: CGPoint(x: rs.midX, y: rs.midY)) === $0 && $0 === spaces[1] })
+    }
+
+    func testRenders() {
+        KeyboardView.splitWave = true
+        KeyboardView.barOn = true
+        _ = make(.numbers, name: "splitwave_numbers")
+        _ = make(.symbols, name: "splitwave_symbols")
+        _ = make(dark: true, name: "splitwave_dark")
+        _ = make(width: 440, name: "splitwave_440")
+        KeyboardView.barOn = false
+        _ = make(name: "splitwave_nostrip")
+    }
+
+    /// The setting changes while a keyboard is built (the controller calls applySplitWave on appearing).
+    func testTurningOnRebuilds() {
+        let kb = make()
+        func spaces() -> Int { kb.subviews.compactMap { $0 as? KeyCap }.filter { $0.label.text == kb.languageTitle }.count }
+        XCTAssertEqual(spaces(), 1)
+        KeyboardView.splitWave = true; kb.applySplitWave(); kb.layoutIfNeeded()
+        XCTAssertEqual(spaces(), 2)
+        KeyboardView.splitWave = false; kb.applySplitWave(); kb.layoutIfNeeded()
+        XCTAssertEqual(spaces(), 1)
+    }
+}

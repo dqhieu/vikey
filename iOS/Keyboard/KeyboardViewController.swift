@@ -193,6 +193,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     override func viewWillLayoutSubviews() {
         super.viewWillLayoutSubviews()
+        applyAppearance()   // a trait that changed back while the keyboard was away arrives with a layout, not always a trait callback
         keyboard.showsGlobe = needsInputModeSwitchKey
         if let g = keyboard.globeButton {
             g.removeTarget(nil, action: nil, for: .allEvents)
@@ -268,15 +269,24 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     private var now: Double { ProcessInfo.processInfo.systemUptime }
 
+    /// Dark keys only when iOS draws the keyboard's background dark: the view's own trait, which also follows a field
+    /// that asks for a dark keyboard. Not `proxy.keyboardAppearance` as well: it can still say .dark after iOS took its
+    /// dark app-switcher snapshot, and OR-ed in it kept white letters on the light keyboard after switching apps
+    /// (Hieu, light mode only: a stale light value never showed, the trait's dark won).
+    private func applyAppearance() {
+        let dark = view.traitCollection.userInterfaceStyle == .dark
+        keyboard.dark = dark
+        emojiView?.dark = dark
+        if let p = rewritePanel, p.dark != dark { p.dark = dark }   // its setter restyles every time
+    }
+
     private func refresh() {
-        keyboard.dark = proxy.keyboardAppearance == .dark || traitCollection.userInterfaceStyle == .dark
+        applyAppearance()
         keyboard.languageTitle = driver.language == 1 ? "Tiếng Việt" : "English"
         keyboard.languageShort = driver.language == 1 ? "VI" : "EN"
         let (title, blue) = Self.returnTitle(proxy.returnKeyType ?? .default)
         keyboard.returnTitle = title
         keyboard.returnIsBlue = blue
-        emojiView?.dark = keyboard.dark
-        rewritePanel?.dark = keyboard.dark
         if emojiView?.searching == true { updateEmojiQuery() }   // VI/EN changes how the query reads
     }
 
@@ -305,6 +315,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         // outer edge of shift, delete, 123 or return reached us late (and lost its vibration, Hieu). Keys don't wait.
         for g in view.window?.gestureRecognizers ?? [] { g.delaysTouchesBegan = false }
         comingUp = false; setContentVisible(true)
+        applyAppearance()   // the trait as iOS shows the keyboard, not as it was in viewWillAppear
         keyboard.playMarkIntro()
         readSelection()   // opened onto text that's already selected
     }

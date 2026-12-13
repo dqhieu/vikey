@@ -355,7 +355,7 @@ final class KeyboardView: UIView {
         case .globe: return (nil, UIImage(systemName: "globe", withConfiguration: sym))
         case .paste: return (nil, UIImage(systemName: "clipboard", withConfiguration: sym))
         case .emoji: return (nil, UIImage(systemName: "face.smiling", withConfiguration: sym))
-        case .language: return aiKeyShown ? (nil, UIImage(systemName: "sparkles", withConfiguration: sym)) : (languageShort, nil)
+        case .language: return (languageShort, nil)
         case .layer(let l): return (l == .letters ? "ABC" : (l == .numbers ? "123" : "#+="), nil)
         }
     }
@@ -430,13 +430,6 @@ final class KeyboardView: UIView {
     static func pressed(_ c: UIColor) -> UIColor { c.withAlphaComponent(c.cgColor.alpha * 0.5) }
     /// The pasteboard has text: the Paste key is tinted (set by the controller).
     var pasteReady = false { didSet { if pasteReady != oldValue { refreshColors() } } }
-    /// The VI/EN key's place while text is selected (Hieu): ✨ rewrites it with Apple Intelligence. VI/EN otherwise.
-    enum AIKey: Equatable { case off, sparkle }
-    var aiKey: AIKey = .off { didSet { if aiKey != oldValue { refreshLabels() } } }
-    /// The bottom-row VI/EN key is showing ✨ (not when VI/EN sits up in the strip's corner): a tap on it is ✨'s.
-    var aiKeyShown: Bool { aiKey != .off && !langTop }
-    /// The ✨ key's colour (Hieu), with a dark symbol: white doesn't read on yellow.
-    static let aiTint: UIColor = .systemYellow
 
     private func refreshColors() {
         bar.dark = dark
@@ -466,7 +459,6 @@ final class KeyboardView: UIView {
                     bg = dark ? UIColor(red: 0.42, green: 0.40, blue: 1, alpha: 1) : UIColor(red: 0.31, green: 0.27, blue: 0.90, alpha: 1)
                     tint = .white
                 } else { tint = brand }
-                if aiKeyShown { bg = Self.aiTint; tint = .black }
             }
             if cursorMode { bg = dark ? UIColor(white: 0.32, alpha: 1) : UIColor(white: 0.93, alpha: 1) }
             v.normalColor = bg
@@ -520,12 +512,7 @@ final class KeyboardView: UIView {
     }
     private func release(_ c: KeyCap) { c.fill = c.normalColor }
 
-    /// Taps right after the keys come back (the ✨ picker closed) are the second half of a double tap.
-    func ignoreTouches(for seconds: Double) { quietUntil = CACurrentMediaTime() + seconds }
-    private var quietUntil: CFTimeInterval = 0
-
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        if CACurrentMediaTime() < quietUntil { return }
         for t in touches {
             let p = t.location(in: self)
             Diag.touches += 1
@@ -628,10 +615,9 @@ final class KeyboardView: UIView {
         reset()
     }
 
-    /// A fresh start when the keyboard appears: no key held, no quiet period left over.
+    /// A fresh start when the keyboard appears: no key held.
     func resetTouches() {
         if let c = touchKey { release(c) }
-        quietUntil = 0
         reset()
     }
 

@@ -14,34 +14,13 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     func setLanguageForTests(_ l: Int) { driver.language = l; driver.resetContext(); refresh() }   // the key shows it too
     private var heightConstraint: NSLayoutConstraint?
     private var emojiView: EmojiKeyboardView?
-    // ✨ rewrite on a selection (AIAssist): one state, replaced whenever the selection changes, so nothing
-    // from an earlier selection (the picker, its versions) can outlive it. `aiGen` tags each request; an answer for
-    // an older state is dropped.
-    enum AIState: Equatable {
-        case none
-        case ready(String)                                           // two words or more selected: ✨ on VI/EN
-        case picking(original: String, versions: [RewriteVersion])   // ✨ tapped: the picker, one version per style
-    }
-    private(set) var aiState: AIState = .none
-    private var aiGen = 0
-    private var aiTasks: [Task<Void, Never>] = []
-    /// The picker's language: VI/EN's when ✨ is tapped, then its own VI | EN (the keys' VI/EN stays as it was).
-    private var rewriteVietnamese = true
-    /// Per style, the versions already shown for this selection in this language: ↻ (More) and a retry ask for
-    /// something unlike them.
-    private var rewriteHistory: [[String]] = Array(repeating: [], count: RewriteStyle.allCases.count)
-    /// How long one style may take before its card says it failed (high effort thinks for a while, more so on Opus).
-    static var rewriteTimeout: Double = 60
     private var aiNext: [String] = [], aiNextFor = ""
     private var aiNextTask: Task<Void, Never>?
     private var selection: String?
     private var selectionAt = ""            // the text just before it: the same word elsewhere is another selection
-    private var rewritePanel: RewritePanel?
     /// The user's Text Replacements (Settings › General › Keyboard), like the system keyboard: "omw" → "On my way!"
     private var textReplacements: [String: String] = [:]
     func setTextReplacementsForTests(_ r: [String: String]) { textReplacements = r }
-    var rewritePanelForTests: RewritePanel? { rewritePanel }
-    var aiStateForTests: AIState { aiState }
     private var emojiQuery = ""
     /// Our own copy of the text before the cursor, kept up to date from our edits. Asking the app for it
     /// is a synchronous cross-process call, so it's only read when iOS says the text changed.
@@ -118,8 +97,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        setAI(.none); selection = nil
-        AIAssist.refresh(fullAccess: hasFullAccess)   // off the main thread: Apple's model, the saved Claude key
+        selection = nil
+        AIAssist.refresh()   // off the main thread: Apple's model
         refreshPasteReady()
         keyboard.animatesLanguage = false   // the pill takes the saved language without rolling while the keyboard comes up
         comingUp = true
@@ -155,7 +134,6 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         stallWatch?.invalidate(); stallWatch = nil
         keyboard.feedback.stop()
         KBLog.flush()
-        setAI(.none)                   // a late answer must not fill the picker off screen
         super.viewWillDisappear(animated)
     }
 
@@ -277,7 +255,6 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         let dark = view.traitCollection.userInterfaceStyle == .dark
         keyboard.dark = dark
         emojiView?.dark = dark
-        if let p = rewritePanel, p.dark != dark { p.dark = dark }   // its setter restyles every time
     }
 
     private func refresh() {
@@ -345,13 +322,11 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             return
         }
         selection = sel; selectionAt = at
-        selectionChanged()
     }
 
     /// Typing into a selection replaces it: whatever the engine thought it was typing is gone.
     private func selectionEdited() {
         if selection != nil || proxy.selectedText != nil { driver.resetContext(); clearWord() }
-        if aiState != .none { setAI(.none) }
         selection = nil; selectionAt = ""
     }
 
@@ -373,7 +348,6 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             lastContext = ctx
             lastAfter = after
             updateAutoShift(ctx ?? "")
-            if aiState != .none { scheduleSuggestions() }
         }
     }
 
@@ -443,7 +417,6 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             keyboard.layer_ = l
             if l == .letters { updateAutoShift(lastContext ?? "") }   // back on ABC after a new line or ". ": the capital shows
         case .language:
-            if keyboard.aiKeyShown { aiKeyTapped(); return }   // ✨ while text is selected
             lastCorrection = nil
             driver.manualSwitch(at: now)
             fieldLanguage = nil
@@ -676,7 +649,6 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     func updateSuggestions() {
         suggestionsDirty = false
-        refreshAIKey()
         if KeyboardView.barOn, correctsHere, showNextWords() { return }
         // auto-correct decides its fix here too, so this runs with the strip hidden (the cells just don't show)
         guard suggestionsOn || autoCorrectOn, correctsHere, !wordPrefix.isEmpty, !shownWord.isEmpty else {
@@ -950,119 +922,10 @@ extension KeyboardViewController: EmojiKeyboardDelegate {
     }
 }
 
-// MARK: ✨ rewrite and next words
+// MARK: next words
 
 extension KeyboardViewController {
-    /// Moves to a new state: drops answers still coming for the old one, opens or closes the picker, redraws the strip.
-    private func setAI(_ new: AIState) {
-        if new == aiState { return }
-        aiGen += 1
-        aiTasks.forEach { $0.cancel() }; aiTasks = []
-        aiState = new
-        if case .picking(_, let v) = new { showPicker(v) } else if rewritePanel != nil { closePicker() }
-        refreshAIKey()
-        scheduleSuggestions()
-    }
-
-    /// The selection changed (or went away): start over from it. Nothing is asked until ✨ is tapped.
-    private func selectionChanged() {
-        guard let sel = selection, AIAssist.rewriteAvailable, correctsHere else {
-            if aiState != .none { setAI(.none) }
-            return
-        }
-        if case .picking(let o, _) = aiState, o == sel { return }       // the same text, still being looked at
-        setAI(offer(for: sel))
-    }
-
-    /// ✨ for two words or more (Hieu: a single word has nothing to rewrite); nothing for only emoji, digits or
-    /// punctuation. No length or one-paragraph limit (Hieu): a selection too long for the model fails in its cards,
-    /// and iOS's copy of a selection across lines can miss a line, which a rewrite would then delete.
-    private func offer(for sel: String) -> AIState {
-        let core = sel.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard core.contains(where: { $0.isLetter }), core.contains(where: { $0.isWhitespace }) else { return .none }
-        return .ready(sel)
-    }
-
-    /// The VI/EN key's place for the current state.
-    private func refreshAIKey() {
-        guard let keyboard else { return }
-        keyboard.aiKey = aiState == .none ? .off : .sparkle   // still ✨ under the picker: back to it on Cancel
-    }
-
-    /// ✨ on the VI/EN key: the picker opens at once and each style fills in as it comes, in the keyboard's language
-    /// (Hieu: VI/EN decides, translating if needed); the picker's VI | EN switches it.
-    private func aiKeyTapped() {
-        guard case .ready(let text) = aiState else { return }
-        rewriteVietnamese = driver.language == 1
-        rewriteHistory = Array(repeating: [], count: RewriteStyle.allCases.count)
-        setAI(.picking(original: text, versions: Array(repeating: .loading, count: RewriteStyle.allCases.count)))
-        for style in RewriteStyle.allCases { startRewrite(text, style) }
-    }
-
-    /// VI | EN in the picker: the other language, all three asked again; answers still coming in the old one are dropped.
-    private func toggleRewriteLanguage() {
-        guard case .picking(let original, _) = aiState else { return }
-        rewriteVietnamese.toggle()
-        rewriteHistory = Array(repeating: [], count: RewriteStyle.allCases.count)   // the other language: nothing shown yet
-        aiGen += 1
-        aiTasks.forEach { $0.cancel() }; aiTasks = []
-        rewritePanel?.vietnamese = rewriteVietnamese
-        for style in RewriteStyle.allCases { startRewrite(original, style) }
-    }
-
-    /// ↻ in the picker: all three asked again, each told what was already shown so it comes back different. Answers
-    /// still coming are dropped (their versions were never seen).
-    private func moreRewrites() {
-        guard case .picking(let original, let versions) = aiState else { return }
-        for (i, v) in versions.enumerated() where i < rewriteHistory.count {
-            guard case .done(let r) = v else { continue }
-            for t in [r.text, r.alternative].compactMap({ $0?.trimmingCharacters(in: .whitespacesAndNewlines) })
-            where !t.isEmpty && !rewriteHistory[i].contains(t) { rewriteHistory[i].append(t) }
-        }
-        aiGen += 1
-        aiTasks.forEach { $0.cancel() }; aiTasks = []
-        for style in RewriteStyle.allCases { startRewrite(original, style) }
-    }
-
-    private func startRewrite(_ original: String, _ style: RewriteStyle) {
-        setVersion(style, .loading)
-        let gen = aiGen, vietnamese = rewriteVietnamese, limit = Self.rewriteTimeout
-        let shown = rewriteHistory.indices.contains(style.rawValue) ? rewriteHistory[style.rawValue] : []
-        aiTasks.append(Task { [weak self] in
-            let r = await AIAssist.withTimeout(limit) { await AIAssist.rewrite(original, style: style, vietnamese: vietnamese, avoiding: shown) } ?? nil
-            await MainActor.run {
-                guard let self, self.aiGen == gen, !Task.isCancelled else { return }
-                self.setVersion(style, r.map { .done($0) } ?? .failed)
-            }
-        })
-    }
-
-    /// One card's answer, without starting over (the other styles are still coming).
-    private func setVersion(_ style: RewriteStyle, _ v: RewriteVersion) {
-        guard case .picking(let o, var versions) = aiState, versions.indices.contains(style.rawValue) else { return }
-        versions[style.rawValue] = v
-        aiState = .picking(original: o, versions: versions)
-        rewritePanel?.show(versions)
-    }
-
-    /// A tap on a card: a finished version (or its alternative) replaces the selection at once (Hieu), a failed one
-    /// asks again.
-    private func pick(_ style: RewriteStyle, alternative: Bool = false) {
-        guard case .picking(let original, let versions) = aiState, versions.indices.contains(style.rawValue) else { return }
-        switch versions[style.rawValue] {
-        case .loading: return
-        case .failed: startRewrite(original, style)
-        case .done(let r):
-            guard let text = alternative ? r.alternative : r.text else { return }
-            // the selection must still be the text that was rewritten, or it would land somewhere else
-            guard proxy.selectedText == original else { setAI(.none); selection = nil; readSelection(); return }
-            let before = proxy.documentContextBeforeInput ?? "", after = proxy.documentContextAfterInput ?? ""
-            proxy.insertText(text)
-            afterReplace(inserted: text, before: before, after: after)
-        }
-    }
-
-    /// Next words in the strip (a rewrite of a selection is on the ✨ key, not here). True when it filled the strip.
+    /// Next words in the strip. True when it filled the strip.
     func showNextWords() -> Bool {
         // next words only at a plain cursor: with text selected, a tap would replace the selection
         if selection == nil, wordPrefix.isEmpty, let before = lastContext, before.hasSuffix(" ") {
@@ -1107,47 +970,5 @@ extension KeyboardViewController {
         clearWord()
         lastSpace = now
         afterEdit(deleted: 0, inserted: text)
-    }
-
-    /// Our own idea of the text around the cursor after a replace: the app may report the old text for a moment.
-    /// No Undo key after a rewrite (Hieu): ✨ goes, VI/EN is back.
-    private func afterReplace(inserted: String, before: String, after: String) {
-        selection = nil; selectionAt = ""
-        driver.resetContext()
-        clearWord()
-        lastContext = before + inserted
-        lastAfter = after
-        recentContexts = [lastContext ?? ""]
-        updateAutoShift(lastContext ?? "")
-        setAI(.none)
-    }
-
-    /// The picker takes the whole keyboard (Tony): the keys hide under it until a version is picked or Cancel.
-    private func showPicker(_ versions: [RewriteVersion]) {
-        let panel = rewritePanel ?? RewritePanel()
-        panel.dark = keyboard.dark
-        panel.vietnamese = rewriteVietnamese
-        if case .picking(let o, _) = aiState { panel.original = o }
-        panel.show(versions)
-        panel.onToggleLanguage = { [weak self] in self?.toggleRewriteLanguage() }
-        panel.onMore = { [weak self] in self?.moreRewrites() }
-        panel.onCancel = { [weak self] in      // back to ✨ for the text that's still selected
-            guard let self else { return }
-            if case .picking(let o, _) = self.aiState, self.selection == o { self.setAI(.ready(o)) } else { self.setAI(.none) }
-        }
-        panel.onPick = { [weak self] in self?.pick($0) }
-        panel.onPickAlternative = { [weak self] in self?.pick($0, alternative: true) }
-        if rewritePanel == nil {
-            panel.frame = view.bounds
-            panel.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            view.addSubview(panel); rewritePanel = panel
-        }
-        keyboard.isHidden = true
-    }
-
-    private func closePicker() {
-        rewritePanel?.removeFromSuperview(); rewritePanel = nil
-        keyboard.isHidden = false
-        keyboard.ignoreTouches(for: 0.8)      // a double tap on a card must not land on a key
     }
 }

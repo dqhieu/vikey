@@ -23,7 +23,6 @@ targets:
       - path: App
       - path: Shared/VKSettings.swift
       - path: Shared/KBLog.swift
-      - path: Shared/Claude.swift
       - path: ../App/Model/Acknowledgements.swift
       - path: ../App/Model/Brand.swift
     dependencies:

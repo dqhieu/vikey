@@ -48,22 +48,6 @@
         }
       }
     },
-    "✨ Viết lại với Claude" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "✨ Rewrite with Claude"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "✨ Viết lại với Claude"
-          }
-        }
-      }
-    },
     "Ẩn bàn phím" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -282,22 +266,6 @@
         }
       }
     },
-    "Chọn một đoạn chữ rồi chạm ✨ trên bàn phím để có ba bản: sửa lỗi, theo giọng của bạn, và tự nhiên. Đoạn chữ được gửi tới Claude của Anthropic bằng khoá API của bạn (console.anthropic.com), và tính phí vào tài khoản đó. Haiku nhanh và rẻ nhất; Sonnet và Opus viết tốt hơn nhưng chậm hơn và đắt hơn nhiều. Cần bật Cho phép Truy cập đầy đủ." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Select some text and tap ✨ on the keyboard for three versions: proofread, in your voice, and natural. The text is sent to Anthropic's Claude with your API key (console.anthropic.com) and billed to that account. Haiku is the fastest and cheapest; Sonnet and Opus write better but are slower and cost much more. Needs Allow Full Access."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chọn một đoạn chữ rồi chạm ✨ trên bàn phím để có ba bản: sửa lỗi, theo giọng của bạn, và tự nhiên. Đoạn chữ được gửi tới Claude của Anthropic bằng khoá API của bạn (console.anthropic.com), và tính phí vào tài khoản đó. Haiku nhanh và rẻ nhất; Sonnet và Opus viết tốt hơn nhưng chậm hơn và đắt hơn nhiều. Cần bật Cho phép Truy cập đầy đủ."
-          }
-        }
-      }
-    },
     "Chữ đầu tiên của câu được viết hoa, như bàn phím của iPhone." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -345,22 +313,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Đã thêm Vikey"
-          }
-        }
-      }
-    },
-    "Đang kiểm tra…" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Checking…"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Đang kiểm tra…"
           }
         }
       }
@@ -715,91 +667,6 @@
         }
       }
     },
-    "Khoá API" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "API key"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Khoá API"
-          }
-        }
-      }
-    },
-    "Khoá dùng được" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Key works"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Khoá dùng được"
-          }
-        }
-      }
-    },
-    "Khoá không đúng hoặc đã bị thu hồi" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The key is wrong or was revoked"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Khoá không đúng hoặc đã bị thu hồi"
-          }
-        }
-      }
-    },
-    "Không kết nối được. Kiểm tra mạng rồi thử lại." : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Couldn't connect. Check your connection and try again."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Không kết nối được. Kiểm tra mạng rồi thử lại."
-          }
-        }
-      }
-    },
-    "Không kiểm tra được khoá" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Couldn't check the key"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Không kiểm tra được khoá"
-          }
-        }
-      }
-    },
     "Kiểm tra chính tả" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -817,23 +684,6 @@
         }
       }
     },
-    "Kiểm tra khoá" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Check key"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kiểm tra khoá"
-          }
-        }
-      }
-    },
     "Kiểu gõ" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -847,23 +697,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kiểu gõ"
-          }
-        }
-      }
-    },
-    "Lưu khoá" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Save key"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lưu khoá"
           }
         }
       }
@@ -915,23 +748,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mở Cài đặt của Vikey"
-          }
-        }
-      }
-    },
-    "Mô hình" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Model"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mô hình"
           }
         }
       }
@@ -1021,19 +837,19 @@
         }
       }
     },
-    "Rung nhẹ mỗi khi chạm phím, như bàn phím của iPhone. Cần bật Cho phép Truy cập đầy đủ: Cài đặt › Vikey › Bàn phím. Vikey chỉ dùng quyền này để rung, và để ✨ gửi đoạn chữ bạn chọn tới Claude." : {
+    "Rung nhẹ mỗi khi chạm phím, như bàn phím của iPhone. Cần bật Cho phép Truy cập đầy đủ: Cài đặt › Vikey › Bàn phím. Vikey chỉ dùng quyền này để rung, không bao giờ gửi gì ra khỏi máy." : {
       "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A light tap with each key press, like the iPhone keyboard. Needs Allow Full Access: Settings › Vikey › Keyboards. Vikey uses it only for this, and for ✨ to send the text you select to Claude."
+            "value" : "A light tap on every key, like the iPhone keyboard. Needs Allow Full Access: Settings › Vikey › Keyboards. Vikey only uses it for haptics and never sends anything off your phone."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rung nhẹ mỗi khi chạm phím, như bàn phím của iPhone. Cần bật Cho phép Truy cập đầy đủ: Cài đặt › Vikey › Bàn phím. Vikey chỉ dùng quyền này để rung, và để ✨ gửi đoạn chữ bạn chọn tới Claude."
+            "value" : "Rung nhẹ mỗi khi chạm phím, như bàn phím của iPhone. Cần bật Cho phép Truy cập đầy đủ: Cài đặt › Vikey › Bàn phím. Vikey chỉ dùng quyền này để rung, không bao giờ gửi gì ra khỏi máy."
           }
         }
       }
@@ -1375,18 +1191,18 @@
         }
       }
     },
-    "Vikey chỉ dùng Truy cập đầy đủ để rung khi gõ phím và cho ✨. Những gì bạn gõ không rời khỏi máy, trừ đoạn chữ bạn chọn rồi chạm ✨ để viết lại: đoạn đó được gửi tới Claude của Anthropic bằng khoá API bạn nhập trong ứng dụng." : {
+    "Vikey chỉ dùng Truy cập đầy đủ để rung khi gõ phím. Bàn phím không kết nối mạng, những gì bạn gõ không rời khỏi máy." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vikey uses Full Access only for haptics and for ✨. What you type never leaves your iPhone, except text you select and tap ✨ to rewrite: that is sent to Anthropic's Claude with the API key you enter in the app."
+            "value" : "Vikey only uses Full Access for haptics. The keyboard never uses the network; what you type stays on your phone."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vikey chỉ dùng Truy cập đầy đủ để rung khi gõ phím và cho ✨. Những gì bạn gõ không rời khỏi máy, trừ đoạn chữ bạn chọn rồi chạm ✨ để viết lại: đoạn đó được gửi tới Claude của Anthropic bằng khoá API bạn nhập trong ứng dụng."
+            "value" : "Vikey chỉ dùng Truy cập đầy đủ để rung khi gõ phím. Bàn phím không kết nối mạng, những gì bạn gõ không rời khỏi máy."
           }
         }
       }
@@ -1457,23 +1273,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Xem lại hướng dẫn"
-          }
-        }
-      }
-    },
-    "Xoá khoá" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Remove key"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Xoá khoá"
           }
         }
       }

@@ -416,6 +416,120 @@ final class SplitWaveLayoutTests: XCTestCase {
         _ = make(name: "splitwave_nostrip")
     }
 
+    /// The joystick sits between the halves, where g, h, v and b meet (numbers and symbols: between ( and ), as the row
+    /// below parts elsewhere): round, clear of every key; only in the split layout.
+    func testStickBetweenTheHalves() throws {
+        let flat = make()
+        XCTAssertTrue(flat.stick.isHidden, "off: no stick")
+        XCTAssertNil(flat.stickSpot)
+        KeyboardView.splitWave = true
+        KeyboardView.barOn = true
+        for (layer, l, r) in [(KeyboardView.Layer.letters, "g", "h"), (.numbers, "(", ")"), (.symbols, "<", ">")] {
+            let kb = make(layer, name: layer == .letters ? "splitwave_stick" : nil)
+            let k = kb.stick.frame, lf = level(try XCTUnwrap(cap(kb, l))), rf = level(try XCTUnwrap(cap(kb, r)))
+            XCTAssertFalse(kb.stick.isHidden, "\(layer): a stick")
+            XCTAssertEqual(k.width, k.height, accuracy: 0.01, "round")
+            XCTAssertEqual(k.minX - lf.maxX, rf.minX - k.maxX, accuracy: 0.5, "\(layer): midway between \(l) and \(r)")
+            let keys = kb.subviews.compactMap { $0 as? KeyCap }.filter { !$0.isHidden }
+            if layer == .letters {
+                // between the home row and the row below, v under g and b under h
+                let vf = level(try XCTUnwrap(cap(kb, "v"))), bf = level(try XCTUnwrap(cap(kb, "b")))
+                XCTAssertEqual(k.midX, (vf.maxX + bf.minX) / 2, accuracy: 0.5, "midway between v and b")
+                XCTAssertEqual(k.midY, ((lf.maxY + rf.maxY) / 2 + (vf.minY + bf.minY) / 2) / 2, accuracy: 0.5, "between the two rows")
+                XCTAssertGreaterThanOrEqual(k.width, 24, "the pocket has room for a bigger one")
+                // clear of the four keys' round corners
+                for f in [lf, rf, vf, bf] {
+                    let R = KeyCap.cornerRadius
+                    let arc = CGPoint(x: f.midX < k.midX ? f.maxX - R : f.minX + R, y: f.midY < k.midY ? f.maxY - R : f.minY + R)
+                    XCTAssertGreaterThanOrEqual(hypot(arc.x - k.midX, arc.y - k.midY) - R - k.width / 2, 4, "clear of a key's corner")
+                }
+            } else {
+                XCTAssertGreaterThanOrEqual(k.width, 20, "\(layer): big enough to see")
+                XCTAssertGreaterThanOrEqual(k.minX - lf.maxX, 3.5, "\(layer): clear of \(l)")
+                XCTAssertEqual(k.midY, (lf.midY + rf.midY) / 2, accuracy: 0.5, "\(layer): in the home row")
+                for c in keys { XCTAssertFalse(k.intersects(level(c)), "\(layer): the stick overlaps \(c.label.text ?? "?")") }
+            }
+            // a touch on the stick is the stick's; every key's centre is still the key's
+            XCTAssertTrue(kb.isOnStick(CGPoint(x: k.midX, y: k.midY)))
+            XCTAssertTrue(kb.isOnStick(CGPoint(x: k.minX + 1, y: k.midY)))
+            for c in keys { XCTAssertFalse(kb.isOnStick(c.center), "\(layer): \(c.label.text ?? "?")'s centre is its own") }
+            // pushed all the way, the ball top stays on its socket, between the keys
+            kb.beginStick(at: k.midX, time: 0)
+            for x in [k.midX + 200, k.midX - 200] {
+                kb.pushStick(to: x)
+                let ball = try XCTUnwrap(kb.stick.subviews.compactMap { $0 as? KeyCap }.first).frame
+                XCTAssertTrue(kb.stick.bounds.insetBy(dx: -0.5, dy: -0.5).contains(ball), "\(layer): the ball stays on the socket")
+                XCTAssertNotEqual(ball.midX, kb.stick.bounds.midX, accuracy: 1, "\(layer): it leans")
+            }
+            _ = kb.endStick(time: 1)
+        }
+        let pad = make(.numpad)
+        XCTAssertTrue(pad.stick.isHidden, "number pad: no stick")
+        XCTAssertNil(pad.stickSpot)
+    }
+
+    private final class CursorSpy: KeyboardViewDelegate {
+        var moves: [Int] = [], ended = 0
+        func keyboard(_ view: KeyboardView, didTap kind: KeyKind) {}
+        func keyboard(_ view: KeyboardView, insertAlternate text: String) {}
+        func keyboardBackspaceRepeat(_ view: KeyboardView, count n: Int) {}
+        func keyboard(_ view: KeyboardView, moveCursorBy offset: Int) { moves.append(offset) }
+        func keyboardCursorModeEnded(_ view: KeyboardView) { ended += 1 }
+        func keyboard(_ view: KeyboardView, pickSuggestion index: Int) {}
+    }
+
+    /// Pushing the joystick moves the cursor one character at once, then on and on while it is held, faster the further
+    /// it is pushed; a quick tap is a typing miss (the nearest key), a finger that rested on it is nothing.
+    func testStickMovesTheCursor() throws {
+        KeyboardView.splitWave = true
+        let kb = make(), spy = CursorSpy()
+        kb.delegate = spy
+        let x0 = try XCTUnwrap(kb.stickSpot).centre.x, dead = KeyboardView.stickDead
+        var total: Int { spy.moves.reduce(0, +) }
+        /// Hold the stick where it is for this long, in 60 Hz frames.
+        func hold(_ seconds: Double) { for _ in 0..<Int((seconds * 60).rounded()) { kb.stickTick(dt: 1.0 / 60) } }
+        // a small push, inside the dead zone: nothing, however long
+        kb.beginStick(at: x0, time: 10)
+        kb.pushStick(to: x0 + dead - 2); hold(1)
+        XCTAssertEqual(total, 0)
+        // just past it: one character at once, then slowly on (3 a second)
+        kb.pushStick(to: x0 + dead + 1)
+        XCTAssertEqual(total, 1, "a flick is one character")
+        hold(1.1)
+        XCTAssertEqual(total, 4)
+        XCTAssertTrue(spy.moves.allSatisfy { $0 == 1 }, "one character at a time")
+        // all the way: 33 a second, and no faster beyond
+        XCTAssertEqual(KeyboardView.stickSpeed(push: dead + 36), 33, accuracy: 0.01)
+        XCTAssertEqual(KeyboardView.stickSpeed(push: 300), 33, accuracy: 0.01)
+        XCTAssertEqual(KeyboardView.stickSpeed(push: -(dead + 36)), 33, accuracy: 0.01)
+        kb.pushStick(to: x0 + 100); hold(1)
+        XCTAssertEqual(Double(total), 4 + 33, accuracy: 1)
+        // thrown to the other side: one back at once, then back at that side's speed
+        let before = total
+        kb.pushStick(to: x0 - dead - 1)
+        XCTAssertEqual(total, before - 1)
+        hold(1.1)
+        XCTAssertEqual(total, before - 4)
+        // back to the middle: it stops
+        kb.pushStick(to: x0); hold(1)
+        XCTAssertEqual(total, before - 4)
+        XCTAssertFalse(kb.endStick(time: 10.1), "a push types no key, however short")
+        XCTAssertEqual(spy.ended, 1, "the controller starts over at the new cursor")
+        XCTAssertEqual(kb.stick.lean, 0, "it springs back")
+        // a quick tap that never pushed it: the nearest key is typed, the cursor is left alone
+        let after = total
+        kb.beginStick(at: x0, time: 20)
+        kb.pushStick(to: x0 + 3)   // a tap wobbles
+        XCTAssertTrue(kb.endStick(time: 20.1))
+        // a finger that rested on the stick and left: nothing
+        kb.beginStick(at: x0, time: 30)
+        XCTAssertFalse(kb.endStick(time: 30.6))
+        XCTAssertEqual(total, after); XCTAssertEqual(spy.ended, 1)
+        // no finger on the stick: nothing moves
+        kb.pushStick(to: x0 + 50); kb.stickTick(dt: 1)
+        XCTAssertEqual(total, after)
+    }
+
     /// The setting changes while a keyboard is built (the controller calls applySplitWave on appearing).
     func testTurningOnRebuilds() {
         let kb = make()

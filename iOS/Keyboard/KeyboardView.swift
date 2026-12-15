@@ -597,12 +597,12 @@ final class KeyboardView: UIView {
 
     private var lastHaptic: CFTimeInterval = 0
     /// One vibration per key press at most (overlapping touches in fast typing must not double up).
-    private func tick() {
+    private func tick(soft: Bool = false) {
         let t = CACurrentMediaTime()
         guard t - lastHaptic > 0.04 else { return }
         lastHaptic = t
         Diag.haptics += 1
-        feedback.tick()
+        if soft { feedback.softTick() } else { feedback.tick() }
     }
 
     /// `landed`: when the finger came down. A touch that reaches us late (the keyboard was busy, or iOS held back a
@@ -641,7 +641,7 @@ final class KeyboardView: UIView {
             touch = t; touchKey = c; touchStart = p; slideFromLayer = false
             if isOnStick(p) {   // on the stick: no key is pressed, and none is typed when the finger leaves (Hieu)
                 beginStick(at: p)
-                touchFeedback(landed: t.timestamp)
+                if haptics { tick(soft: true) }   // the stick's own tick, softer than a key's (Hieu); no key click
                 continue
             }
             press(c, landed: t.timestamp)
@@ -821,7 +821,7 @@ final class KeyboardView: UIView {
         // a line at a time: where the next one is depends on where this one put the cursor
         if stickVertical { delegate?.keyboard(self, moveCursorByLine: stickPush > 0) }
         else { delegate?.keyboard(self, moveCursorBy: stickPush > 0 ? n : -n) }
-        if haptics { tick() }
+        if haptics { tick(soft: true) }
     }
 
     /// The finger left the stick, which springs back. A tap on it that never pushed it does nothing.

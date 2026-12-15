@@ -8,10 +8,13 @@ import UIKit
 final class KeyHaptics {
     private var engine: CHHapticEngine?
     private var player: CHHapticPatternPlayer?
+    private var softPlayer: CHHapticPatternPlayer?
     private let fallback = UIImpactFeedbackGenerator(style: .soft)
     private var running = false
     /// How strong the tick is (0-1) and how crisp: low sharpness is a rounder, duller tap.
     static let intensity: Float = 0.5, sharpness: Float = 0.35
+    /// The split wave joystick's tick (Hieu: softer than a key's): weaker and duller, as it comes many times in a row.
+    static let softIntensity: Float = 0.3, softSharpness: Float = 0.1
 
     func start() {
         guard CHHapticEngine.capabilitiesForHardware().supportsHaptics else { fallback.prepare(); return }
@@ -20,7 +23,7 @@ final class KeyHaptics {
                 let e = try CHHapticEngine()
                 e.playsHapticsOnly = true
                 e.isAutoShutdownEnabled = false
-                e.resetHandler = { [weak self] in self?.running = false; self?.player = nil; self?.start() }
+                e.resetHandler = { [weak self] in self?.running = false; self?.player = nil; self?.softPlayer = nil; self?.start() }
                 e.stoppedHandler = { [weak self] _ in self?.running = false }
                 engine = e
             }
@@ -32,8 +35,14 @@ final class KeyHaptics {
                     CHHapticEventParameter(parameterID: .hapticSharpness, value: Self.sharpness)], relativeTime: 0)
                 player = try engine?.makePlayer(with: CHHapticPattern(events: [tick], parameters: []))
             }
+            if softPlayer == nil {
+                let tick = CHHapticEvent(eventType: .hapticTransient, parameters: [
+                    CHHapticEventParameter(parameterID: .hapticIntensity, value: Self.softIntensity),
+                    CHHapticEventParameter(parameterID: .hapticSharpness, value: Self.softSharpness)], relativeTime: 0)
+                softPlayer = try engine?.makePlayer(with: CHHapticPattern(events: [tick], parameters: []))
+            }
         } catch {
-            engine = nil; player = nil; running = false
+            engine = nil; player = nil; softPlayer = nil; running = false
             fallback.prepare()
         }
     }
@@ -43,6 +52,12 @@ final class KeyHaptics {
     func tick() {
         if running, let p = player, (try? p.start(atTime: CHHapticTimeImmediate)) != nil { return }
         fallback.impactOccurred(intensity: 0.6)
+        fallback.prepare()
+    }
+
+    func softTick() {
+        if running, let p = softPlayer, (try? p.start(atTime: CHHapticTimeImmediate)) != nil { return }
+        fallback.impactOccurred(intensity: 0.3)
         fallback.prepare()
     }
 }

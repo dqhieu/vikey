@@ -454,7 +454,7 @@ final class SplitWaveLayoutTests: XCTestCase {
             XCTAssertTrue(kb.isOnStick(CGPoint(x: k.minX + 1, y: k.midY)))
             for c in keys { XCTAssertFalse(kb.isOnStick(c.center), "\(layer): \(c.label.text ?? "?")'s centre is its own") }
             // pushed all the way, the ball top stays on its socket, between the keys
-            kb.beginStick(at: CGPoint(x: k.midX, y: k.midY), time: 0)
+            kb.beginStick(at: CGPoint(x: k.midX, y: k.midY))
             for (dx, dy) in [(200.0, 0.0), (-200, 0), (0, 200), (0, -200)] {
                 kb.pushStick(to: CGPoint(x: k.midX + dx, y: k.midY + dy))
                 let ball = try XCTUnwrap(kb.stick.subviews.compactMap { $0 as? KeyCap }.first).frame, mid = kb.stick.bounds
@@ -462,7 +462,7 @@ final class SplitWaveLayoutTests: XCTestCase {
                 XCTAssertGreaterThan(hypot(ball.midX - mid.midX, ball.midY - mid.midY), 1, "\(layer): it leans")
                 XCTAssertEqual(dx == 0 ? ball.midX : ball.midY, dx == 0 ? mid.midX : mid.midY, accuracy: 0.01, "\(layer): the way it is pushed only")
             }
-            _ = kb.endStick(time: 1)
+            kb.endStick()
         }
         let pad = make(.numpad)
         XCTAssertTrue(pad.stick.isHidden, "number pad: no stick")
@@ -470,8 +470,8 @@ final class SplitWaveLayoutTests: XCTestCase {
     }
 
     private final class CursorSpy: KeyboardViewDelegate {
-        var moves: [Int] = [], lines: [Bool] = [], ended = 0
-        func keyboard(_ view: KeyboardView, didTap kind: KeyKind) {}
+        var moves: [Int] = [], lines: [Bool] = [], ended = 0, taps = 0
+        func keyboard(_ view: KeyboardView, didTap kind: KeyKind) { taps += 1 }
         func keyboard(_ view: KeyboardView, insertAlternate text: String) {}
         func keyboardBackspaceRepeat(_ view: KeyboardView, count n: Int) {}
         func keyboard(_ view: KeyboardView, moveCursorBy offset: Int) { moves.append(offset) }
@@ -481,7 +481,7 @@ final class SplitWaveLayoutTests: XCTestCase {
     }
 
     /// Pushing the joystick moves the cursor one character at once, then on and on while it is held, faster the further
-    /// it is pushed; a quick tap is a typing miss (the nearest key), a finger that rested on it is nothing.
+    /// it is pushed; a tap on it that never pushes it moves nothing.
     func testStickMovesTheCursor() throws {
         KeyboardView.splitWave = true
         let kb = make(), spy = CursorSpy()
@@ -492,7 +492,7 @@ final class SplitWaveLayoutTests: XCTestCase {
         /// Hold the stick where it is for this long, in 60 Hz frames.
         func hold(_ seconds: Double) { for _ in 0..<Int((seconds * 60).rounded()) { kb.stickTick(dt: 1.0 / 60) } }
         // a small push, inside the dead zone: nothing, however long
-        kb.beginStick(at: c, time: 10)
+        kb.beginStick(at: c)
         kb.pushStick(to: at(dead - 2)); hold(1)
         XCTAssertEqual(total, 0)
         // just past it: one character at once, then slowly on (3 a second)
@@ -517,18 +517,15 @@ final class SplitWaveLayoutTests: XCTestCase {
         kb.pushStick(to: c); hold(1)
         XCTAssertEqual(total, before - 4)
         XCTAssertTrue(spy.lines.isEmpty, "left and right never move a line")
-        XCTAssertFalse(kb.endStick(time: 10.1), "a push types no key, however short")
+        kb.endStick()
         XCTAssertEqual(spy.ended, 1, "the controller starts over at the new cursor")
         XCTAssertEqual(kb.stick.lean, .zero, "it springs back")
-        // a quick tap that never pushed it: the nearest key is typed, the cursor is left alone
+        // a tap that never pushed it: the cursor is left alone, and nothing is typed
         let after = total
-        kb.beginStick(at: c, time: 20)
+        kb.beginStick(at: c)
         kb.pushStick(to: at(3, 2))   // a tap wobbles
-        XCTAssertTrue(kb.endStick(time: 20.1))
-        // a finger that rested on the stick and left: nothing
-        kb.beginStick(at: c, time: 30)
-        XCTAssertFalse(kb.endStick(time: 30.6))
-        XCTAssertEqual(total, after); XCTAssertEqual(spy.ended, 1)
+        kb.endStick()
+        XCTAssertEqual(total, after); XCTAssertEqual(spy.ended, 1); XCTAssertEqual(spy.taps, 0)
         // no finger on the stick: nothing moves
         kb.pushStick(to: at(50)); kb.stickTick(dt: 1)
         XCTAssertEqual(total, after)
@@ -543,7 +540,7 @@ final class SplitWaveLayoutTests: XCTestCase {
         let c = try XCTUnwrap(kb.stickSpot).centre, dead = KeyboardView.stickDead
         func at(_ dx: CGFloat, _ dy: CGFloat) -> CGPoint { CGPoint(x: c.x + dx, y: c.y + dy) }
         func hold(_ seconds: Double) { for _ in 0..<Int((seconds * 60).rounded()) { kb.stickTick(dt: 1.0 / 60) } }
-        kb.beginStick(at: c, time: 10)
+        kb.beginStick(at: c)
         kb.pushStick(to: at(2, -dead - 1))
         XCTAssertEqual(spy.lines, [false], "up: a line up at once")
         hold(1.1)
@@ -562,7 +559,7 @@ final class SplitWaveLayoutTests: XCTestCase {
         hold(1)
         XCTAssertEqual(Double(spy.lines.count), 5 + 4, accuracy: 1)
         XCTAssertEqual(spy.moves, [1])
-        XCTAssertFalse(kb.endStick(time: 10.1))
+        kb.endStick()
         XCTAssertEqual(spy.ended, 1)
     }
 

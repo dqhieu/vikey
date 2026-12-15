@@ -113,9 +113,6 @@ final class KeyboardView: UIView {
     private var stickPush: CGFloat = 0          // how far it is pushed now that way, right and down = +
     private var stickOwed: CGFloat = 0          // the part of a character moved since the last one
     private var stickTimer: Timer?
-    private var stickDown: TimeInterval = 0
-    /// A touch on the stick shorter than this that never pushed it is a tap that missed a key, not a hand on the stick.
-    static let stickTapTime: TimeInterval = 0.25
     /// A push shorter than this does nothing: a finger resting on the stick wobbles.
     static let stickDead: CGFloat = 8
     /// Characters a second for a push: 3 just past the dead zone (one at a time, to place the cursor), 33 at the full
@@ -642,8 +639,8 @@ final class KeyboardView: UIView {
                 if picked != 0, let pc = letterCaps[Character(UnicodeScalar(UInt8(bitPattern: picked)))], let pk = kind(of: pc) { c = pc; k = pk }
             }
             touch = t; touchKey = c; touchStart = p; slideFromLayer = false
-            if isOnStick(p) {   // on the stick: no key is pressed; a quick tap still types the nearest one (finish)
-                beginStick(at: p, time: t.timestamp)
+            if isOnStick(p) {   // on the stick: no key is pressed, and none is typed when the finger leaves (Hieu)
+                beginStick(at: p)
                 touchFeedback(landed: t.timestamp)
                 continue
             }
@@ -714,13 +711,14 @@ final class KeyboardView: UIView {
         release(c)
         popup.isHidden = true
         let wasSlide = slideFromLayer
-        let stickTap = onStick ? endStick(time: t.timestamp) : true
+        let wasOnStick = onStick
+        endStick()
         if cursorMode {
             cursorMode = false
             refreshLabels()
             delegate?.keyboardCursorModeEnded(self)
-        } else if !stickTap {
-            // the stick was pushed, or a finger rested on it: no key
+        } else if wasOnStick {
+            // the stick types nothing, pushed or only tapped: the key found under the touch is not this touch's
         } else if !alternates.isHidden {
             if let s = alternates.selected { delegate?.keyboard(self, insertAlternate: s) }
             alternates.isHidden = true
@@ -749,7 +747,7 @@ final class KeyboardView: UIView {
         popup.isHidden = true
         alternates.isHidden = true
         if cursorMode { cursorMode = false; refreshLabels(); delegate?.keyboardCursorModeEnded(self) }
-        if onStick { _ = endStick(time: stickDown) }
+        endStick()
     }
 
     private func startHold(after s: TimeInterval, _ f: @escaping () -> Void) {
@@ -776,9 +774,9 @@ final class KeyboardView: UIView {
     // MARK: the joystick (split wave)
 
     /// A finger came down on the stick.
-    func beginStick(at p: CGPoint, time: TimeInterval) {
+    func beginStick(at p: CGPoint) {
         onStick = true; stickPushed = false
-        stickStart = p; stickPush = 0; stickVertical = false; stickOwed = 0; stickDown = time
+        stickStart = p; stickPush = 0; stickVertical = false; stickOwed = 0
         stick.pressed = true
     }
 
@@ -826,19 +824,15 @@ final class KeyboardView: UIView {
         if haptics { tick() }
     }
 
-    /// The finger left the stick, which springs back. True = a quick tap that never pushed it: the tap missed a key,
-    /// and types the nearest one like a tap in any gap between keys. A push moved the cursor, and a finger that rested
-    /// there types nothing.
-    func endStick(time: TimeInterval) -> Bool {
-        guard onStick else { return false }
-        let tap = !stickPushed && time - stickDown < Self.stickTapTime
+    /// The finger left the stick, which springs back. A tap on it that never pushed it does nothing.
+    func endStick() {
+        guard onStick else { return }
         onStick = false
         stickTimer?.invalidate(); stickTimer = nil
         stickPush = 0
         stick.pressed = false
         stick.springBack()
         if stickPushed { stickPushed = false; delegate?.keyboardCursorModeEnded(self) }
-        return tap
     }
 
     // MARK: long-press alternates

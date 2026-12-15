@@ -7,13 +7,31 @@ final class CursorProxy: NSObject, UITextDocumentProxy {
     var selection = 0   // characters selected after the cursor
     @objc var keyboardType: UIKeyboardType = .default
     private var chars: [Character] { Array(text) }
-    var documentContextBeforeInput: String? { String(chars[..<cursor]) }
-    var documentContextAfterInput: String? { String(chars[(cursor + selection)...]) }
+    /// As a real text field reports once the cursor has moved (iOS 27.3): only the cursor's line, without the line
+    /// break that ends it; a lone line break before the cursor at the start of a line that isn't the first; and a move
+    /// past either end of the text is not made at all.
+    var lineOnly = false
+    var documentContextBeforeInput: String? {
+        let all = String(chars[..<cursor])
+        guard lineOnly else { return all }
+        guard let i = all.lastIndex(of: "\n") else { return all.isEmpty ? nil : all }
+        let line = String(all[all.index(after: i)...])
+        return line.isEmpty ? "\n" : line
+    }
+    var documentContextAfterInput: String? {
+        let all = String(chars[(cursor + selection)...])
+        guard lineOnly else { return all }
+        let line = String(all.prefix { $0 != "\n" })
+        return line.isEmpty ? nil : line
+    }
     var selectedText: String? { selection > 0 ? String(chars[cursor..<cursor + selection]) : nil }
     var documentInputMode: UITextInputMode? { nil }
     var documentIdentifier: UUID { UUID() }
     var hasText: Bool { !text.isEmpty }
-    func adjustTextPosition(byCharacterOffset offset: Int) { selection = 0; cursor = min(max(0, cursor + offset), chars.count) }
+    func adjustTextPosition(byCharacterOffset offset: Int) {
+        if lineOnly, !(0...chars.count).contains(cursor + offset) { return }
+        selection = 0; cursor = min(max(0, cursor + offset), chars.count)
+    }
     func setMarkedText(_ markedText: String, selectedRange: NSRange) {}
     func unmarkText() {}
     private func dropSelection() { guard selection > 0 else { return }; var c = chars; c.removeSubrange(cursor..<cursor + selection); text = String(c); selection = 0 }
@@ -47,6 +65,88 @@ final class KeyboardCursorTests: XCTestCase {
         p.cursor = i
         vc.selectionDidChange(nil)
         vc.textDidChange(nil)
+    }
+
+    /// The split wave's joystick pushed up or down: the cursor goes to the same column of the line above or below, keeps
+    /// that column through shorter lines, and goes to the start or the end of the text when there is no such line.
+    /// Whether the text field reports all of the text or, like a real one, only the cursor's line.
+    func testUpAndDownByLineBreaks() {
+        for lineOnly in [false, true] {
+            let (vc, p) = make()
+            p.lineOnly = lineOnly
+            vc.lines.settle = { $0() }   // this text field reports at once
+            p.text = "abc\ndefgh\nij"
+            func up() { vc.keyboard(sender, moveCursorByLine: false) }
+            func down() { vc.keyboard(sender, moveCursorByLine: true) }
+            let m = lineOnly ? "line only: " : "all the text: "
+            p.cursor = 9                       // defgh|
+            up(); XCTAssertEqual(p.cursor, 3, m + "abc|: the line is shorter")
+            down(); XCTAssertEqual(p.cursor, 9, m + "back to its column")
+            down(); XCTAssertEqual(p.cursor, 12, m + "ij|")
+            down(); XCTAssertEqual(p.cursor, 12, m + "the last line: the end of the text")
+            up(); XCTAssertEqual(p.cursor, 9, m + "defgh|")
+            up(); up(); XCTAssertEqual(p.cursor, 0, m + "the first line: the start of the text")
+            down(); XCTAssertEqual(p.cursor, 9, m + "and back to its column")
+            // a move along the line sets a new column
+            p.cursor = 5                       // d|efgh
+            vc.keyboard(sender, moveCursorBy: 1)   // de|fgh
+            down(); XCTAssertEqual(p.cursor, 12, m + "ij|")
+            vc.keyboard(sender, moveCursorBy: -1)  // i|j
+            up(); XCTAssertEqual(p.cursor, 5, m + "d|efgh")
+            down(); down(); XCTAssertEqual(p.cursor, 12, m + "from the middle of the last line: its end")
+            // letting go of the stick forgets the column
+            vc.keyboardCursorModeEnded(sender)
+            p.cursor = 9; up()                 // abc|, wanting column 5
+            vc.keyboardCursorModeEnded(sender)
+            down(); XCTAssertEqual(p.cursor, 7, m + "def|gh: column 3, where it was")
+            vc.keyboardCursorModeEnded(sender)
+            // empty lines, and the start of a line
+            p.text = "ab\n\ncd\n"; p.cursor = 5   // c|d
+            up(); XCTAssertEqual(p.cursor, 3, m + "the empty line above")
+            up(); XCTAssertEqual(p.cursor, 1, m + "a|b")
+            down(); down(); XCTAssertEqual(p.cursor, 5, m + "c|d again")
+            down(); XCTAssertEqual(p.cursor, 7, m + "the empty last line")
+            down(); XCTAssertEqual(p.cursor, 7, m + "nothing below it")
+            vc.keyboardCursorModeEnded(sender)
+            p.cursor = 4                       // |cd
+            up(); XCTAssertEqual(p.cursor, 3); up(); XCTAssertEqual(p.cursor, 0, m + "|ab")
+            vc.keyboardCursorModeEnded(sender)
+            // one paragraph, however it wraps on screen: the start and the end
+            p.text = "một đoạn dài không xuống dòng"; p.cursor = 10
+            up(); XCTAssertEqual(p.cursor, 0, m + "one paragraph: its start")
+            down(); XCTAssertEqual(p.cursor, p.text.count, m + "one paragraph: its end")
+            vc.keyboardCursorModeEnded(sender)
+        }
+    }
+
+    /// A line is crossed in steps, each after the text field has reported the last: a push that comes meanwhile waits
+    /// its turn (it is dropped), a move along the line stops it, and letting go of the stick lets it finish.
+    func testLineMoveInSteps() {
+        let (vc, p) = make()
+        p.lineOnly = true
+        var waiting: [() -> Void] = []
+        vc.lines.settle = { waiting.append($0) }
+        func report() { let w = waiting; waiting = []; w.forEach { $0() } }
+        p.text = "abc\ndefgh\nij"; p.cursor = 12   // ij|
+        vc.keyboard(sender, moveCursorByLine: false)
+        XCTAssertEqual(p.cursor, 10, "first to the start of the line")
+        vc.keyboard(sender, moveCursorByLine: false)   // pushed again before the first is over
+        XCTAssertEqual(p.cursor, 10); XCTAssertEqual(waiting.count, 1, "one move at a time")
+        vc.keyboardCursorModeEnded(sender)             // the finger leaves the stick: the move goes on
+        report(); XCTAssertEqual(p.cursor, 9, "over the line break")
+        report(); XCTAssertEqual(p.cursor, 6, "to its column: de|fgh")
+        vc.keyboard(sender, moveCursorByLine: false)
+        XCTAssertEqual(p.cursor, 6, "not before that last step is reported too")
+        report(); XCTAssertTrue(waiting.isEmpty)
+        // a move along the line while one is on its way: the rest of it is dropped
+        vc.keyboard(sender, moveCursorByLine: false)
+        XCTAssertEqual(p.cursor, 4)
+        vc.keyboard(sender, moveCursorBy: 1)
+        XCTAssertEqual(p.cursor, 5)
+        report(); XCTAssertEqual(p.cursor, 5, "the line move stopped")
+        vc.keyboard(sender, moveCursorByLine: true)    // and the stick is free again
+        report(); report(); report()
+        XCTAssertEqual(p.cursor, 11, "i|j")
     }
 
     func testTapInsideTheWordJustTyped() {

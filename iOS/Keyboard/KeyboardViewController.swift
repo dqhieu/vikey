@@ -495,10 +495,26 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     }
 
     func keyboard(_ view: KeyboardView, moveCursorBy offset: Int) {
+        lines.cancel()   // a move along the line: a new column, and a line move still on its way stops where it is
         proxy.adjustTextPosition(byCharacterOffset: offset)
     }
 
+    /// The split wave's joystick, up and down.
+    lazy var lines: CursorLines = {
+        let l = CursorLines()
+        l.onSettled = { [weak self] in self?.cursorSettled() }   // a line move can end after the finger has left the stick
+        return l
+    }()
+
+    func keyboard(_ view: KeyboardView, moveCursorByLine down: Bool) { lines.move(down: down, in: proxy) }
+
     func keyboardCursorModeEnded(_ view: KeyboardView) {
+        lines.ended()
+        cursorSettled()
+    }
+
+    /// The cursor is somewhere else: typing starts over there.
+    private func cursorSettled() {
         driver.resetContext()
         clearWord()
         lastCorrection = nil; keepWord = nil
@@ -972,5 +988,81 @@ extension KeyboardViewController {
         clearWord()
         lastSpace = now
         afterEdit(deleted: 0, inserted: text)
+    }
+}
+
+/// Up and down for the cursor. iOS lets a keyboard move it along the text only, by a number of characters, and doesn't
+/// say where the text field wraps its lines: so a line here is what a line break ends, and a paragraph that wraps on
+/// screen is one line. Above the first line is the start of the text, below the last one its end, as in any text field.
+///
+/// A text field tells a keyboard little (measured, iOS 27.3): once the cursor has moved, only its own line, the part
+/// before it and the part after, never the line break that ends it or anything past it; at the start of a line that
+/// isn't the first, a lone line break before the cursor; and a move past either end of the text is not made at all.
+/// What it reports is up to date 5 to 20 ms after a move. So a line is crossed in steps, each read after the last has
+/// been reported: to the edge of this line, over the line break, then to the column. None of them depends on how
+/// much of the text is reported or on what a move past the end does.
+final class CursorLines {
+    /// Where in its line the cursor wants to be, kept through shorter lines; nil = where it is now. In UTF-16 units,
+    /// what adjustTextPosition counts in.
+    private(set) var column: Int?
+    private var busy = false, endWhenDone = false
+    private var run = 0   // the move that steps still waiting belong to
+    /// Runs its block once the text field has reported the cursor's new place.
+    var settle: (@escaping () -> Void) -> Void = { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: $0) }
+    /// A line move is over: the cursor is where it will stay.
+    var onSettled: (() -> Void)?
+
+    /// The cursor was moved along its line: the column is forgotten, steps on their way are dropped.
+    func cancel() { run += 1; busy = false; endWhenDone = false; column = nil }
+    /// The finger left the stick: the column is forgotten, once a move on its way is over.
+    func ended() { if busy { endWhenDone = true } else { column = nil } }
+
+    private static let lineBreak: UInt16 = 10
+    private static func lineStart(_ t: [UInt16]) -> Int { (t.lastIndex(of: lineBreak) ?? -1) + 1 }
+
+    /// One line up or down. Does nothing while the last one is still on its way.
+    func move(down: Bool, in proxy: UITextDocumentProxy) {
+        guard !busy else { return }
+        func before() -> [UInt16] { Array((proxy.documentContextBeforeInput ?? "").utf16) }
+        func after() -> [UInt16] { Array((proxy.documentContextAfterInput ?? "").utf16) }
+        let b = before(), col = b.count - Self.lineStart(b)
+        let want = column ?? col
+        column = want
+        busy = true; run += 1
+        let id = run
+        /// Move by n, and go on once the text field has reported back (at once when there is nothing to move).
+        func step(_ n: Int, _ next: @escaping () -> Void) {
+            guard n != 0 else { next(); return }
+            proxy.adjustTextPosition(byCharacterOffset: n)
+            settle { [weak self] in if self?.run == id { next() } }
+        }
+        let done = { [weak self] in
+            guard let self else { return }
+            self.busy = false
+            if self.endWhenDone { self.endWhenDone = false; self.column = nil }
+            self.onSettled?()
+        }
+        if down {
+            let a = after()
+            step(a.firstIndex(of: Self.lineBreak) ?? a.count) {   // to the end of this line
+                step(1) {                                          // over the line break; at the end of the text, nothing
+                    guard before().last == Self.lineBreak else { done(); return }   // the last line: this is the end of the text
+                    let a = after(), len = a.firstIndex(of: Self.lineBreak) ?? a.count
+                    var t = min(want, len)
+                    if t > 0, t < a.count, UTF16.isTrailSurrogate(a[t]) { t -= 1 }   // never inside an emoji
+                    step(t, done)
+                }
+            }
+        } else {
+            step(-col) {                                           // to the start of this line
+                guard before().last == Self.lineBreak else { done(); return }   // the first line: this is the start of the text
+                step(-1) {                                         // over the line break: the end of the line above
+                    let b = before(), len = b.count - Self.lineStart(b)
+                    var back = max(len - want, 0)
+                    if back > 0, back < len, UTF16.isTrailSurrogate(b[b.count - back]) { back += 1 }
+                    step(-back, done)
+                }
+            }
+        }
     }
 }

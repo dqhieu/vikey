@@ -32,6 +32,8 @@ protocol KeyboardViewDelegate: AnyObject {
     func keyboardBackspaceRepeat(_ view: KeyboardView, count n: Int)
     /// Space held down and dragged, or the split wave's stick pushed: move the cursor by this many characters.
     func keyboard(_ view: KeyboardView, moveCursorBy offset: Int)
+    /// The split wave's stick pushed up or down: move the cursor to the line above or below.
+    func keyboard(_ view: KeyboardView, moveCursorByLine down: Bool)
     func keyboardCursorModeEnded(_ view: KeyboardView)
     /// A tap on the suggestion strip (index into `suggestions`).
     func keyboard(_ view: KeyboardView, pickSuggestion index: Int)
@@ -99,15 +101,16 @@ final class KeyboardView: UIView {
     private var cursorAnchor: CGFloat = 0
     /// Split wave: the joystick between the two halves (Hieu). Pushed left or right it moves the cursor that way for as
     /// long as it is held, faster the further it is pushed, and springs back when let go: like holding the space bar
-    /// and sliding, without the wait.
+    /// and sliding, without the wait. Pushed up or down it moves the cursor a line.
     let stick = CursorStick()
     /// Where a touch is on the stick: its centre, and how far from it still counts. Nil when there is none.
     private(set) var stickSpot: (centre: CGPoint, reach: CGFloat)?
     func isOnStick(_ p: CGPoint) -> Bool { stickSpot.map { hypot(p.x - $0.centre.x, p.y - $0.centre.y) <= $0.reach } ?? false }
     private var onStick = false                 // the current touch began on the stick: it presses no key
     private var stickPushed = false             // … and pushed it: the cursor moved, this is not a tap
-    private var stickStart: CGFloat = 0         // where the finger landed (x): the push is measured from there
-    private var stickPush: CGFloat = 0          // how far it is pushed now, right = +
+    private var stickStart = CGPoint.zero       // where the finger landed: the push is measured from there
+    private var stickVertical = false           // pushed up or down (lines), not left or right (characters)
+    private var stickPush: CGFloat = 0          // how far it is pushed now that way, right and down = +
     private var stickOwed: CGFloat = 0          // the part of a character moved since the last one
     private var stickTimer: Timer?
     private var stickDown: TimeInterval = 0
@@ -116,10 +119,12 @@ final class KeyboardView: UIView {
     /// A push shorter than this does nothing: a finger resting on the stick wobbles.
     static let stickDead: CGFloat = 8
     /// Characters a second for a push: 3 just past the dead zone (one at a time, to place the cursor), 33 at the full
-    /// push, 36 pt further. Squared, so the slow end is wide.
-    static func stickSpeed(push: CGFloat) -> CGFloat {
-        let f = min(max((abs(push) - stickDead) / 36, 0), 1)
-        return abs(push) > stickDead ? 3 + 30 * f * f : 0
+    /// push, 36 pt further. Squared, so the slow end is wide. Up and down, lines a second: 2 to 4 (a line takes
+    /// the controller a few steps, each waiting for the text field to report: CursorLines).
+    static func stickSpeed(push: CGFloat, vertical: Bool = false) -> CGFloat {
+        guard abs(push) > stickDead else { return 0 }
+        let f = min((abs(push) - stickDead) / 36, 1)
+        return vertical ? 2 + 2 * f * f : 3 + 30 * f * f
     }
     let feedback = KeyHaptics()
 
@@ -638,7 +643,7 @@ final class KeyboardView: UIView {
             }
             touch = t; touchKey = c; touchStart = p; slideFromLayer = false
             if isOnStick(p) {   // on the stick: no key is pressed; a quick tap still types the nearest one (finish)
-                beginStick(at: p.x, time: t.timestamp)
+                beginStick(at: p, time: t.timestamp)
                 touchFeedback(landed: t.timestamp)
                 continue
             }
@@ -668,7 +673,7 @@ final class KeyboardView: UIView {
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let t = touch, touches.contains(t), let current = touchKey else { return }
         let p = t.location(in: self)
-        if onStick { pushStick(to: p.x); return }
+        if onStick { pushStick(to: p); return }
         if cursorMode {
             let step = 9 * bounds.width / 402
             let n = Int((p.x - cursorAnchor) / step)
@@ -770,23 +775,27 @@ final class KeyboardView: UIView {
 
     // MARK: the joystick (split wave)
 
-    /// A finger came down on the stick, at this x.
-    func beginStick(at x: CGFloat, time: TimeInterval) {
+    /// A finger came down on the stick.
+    func beginStick(at p: CGPoint, time: TimeInterval) {
         onStick = true; stickPushed = false
-        stickStart = x; stickPush = 0; stickOwed = 0; stickDown = time
+        stickStart = p; stickPush = 0; stickVertical = false; stickOwed = 0; stickDown = time
         stick.pressed = true
     }
 
-    /// The finger on the stick is now at x. Past the dead zone, the cursor moves one character at once (a flick is one
-    /// character), then keeps moving while the stick is held there (stickTick). Left and right only: a keyboard can
-    /// move the cursor along the text, not a line up or down.
-    func pushStick(to x: CGFloat) {
+    /// The finger on the stick is now at p. Past the dead zone, the cursor moves at once (a flick is one character, or
+    /// one line up or down), then keeps moving while the stick is held there (stickTick).
+    func pushStick(to p: CGPoint) {
         guard onStick else { return }
-        let was = stickPush
-        stickPush = x - stickStart
-        stick.lean = stickPush
+        let dx = p.x - stickStart.x, dy = p.y - stickStart.y
+        let was = stickPush, wasVertical = stickVertical, wasOut = abs(was) > Self.stickDead
+        // the way it is pushed more. Once pushed one way it stays that way until the other is clearly more: a thumb
+        // never pushes dead straight, and a wobble must not turn characters into lines
+        if !wasOut { stickVertical = abs(dy) > abs(dx) }
+        else if abs(wasVertical ? dx : dy) > 1.5 * abs(wasVertical ? dy : dx) { stickVertical.toggle() }
+        stickPush = stickVertical ? dy : dx
+        stick.lean = stickVertical ? CGPoint(x: 0, y: dy) : CGPoint(x: dx, y: 0)
         guard abs(stickPush) > Self.stickDead else { stickTimer?.invalidate(); stickTimer = nil; return }
-        if abs(was) <= Self.stickDead || (was > 0) != (stickPush > 0) {   // just pushed, or thrown to the other side
+        if !wasOut || wasVertical != stickVertical || (was > 0) != (stickPush > 0) {   // just pushed, or pushed another way
             stickOwed = 0
             moveByStick(1)
         }
@@ -802,7 +811,7 @@ final class KeyboardView: UIView {
     /// Time went by with the stick held: the cursor moves at the push's speed.
     func stickTick(dt: TimeInterval) {
         guard onStick, abs(stickPush) > Self.stickDead else { return }
-        stickOwed += Self.stickSpeed(push: stickPush) * CGFloat(min(dt, 0.1))   // a stalled keyboard doesn't jump ahead
+        stickOwed += Self.stickSpeed(push: stickPush, vertical: stickVertical) * CGFloat(min(dt, 0.1))   // a stalled keyboard doesn't jump ahead
         let n = Int(stickOwed)
         guard n > 0 else { return }
         stickOwed -= CGFloat(n)
@@ -811,7 +820,9 @@ final class KeyboardView: UIView {
 
     private func moveByStick(_ n: Int) {
         stickPushed = true
-        delegate?.keyboard(self, moveCursorBy: stickPush > 0 ? n : -n)
+        // a line at a time: where the next one is depends on where this one put the cursor
+        if stickVertical { delegate?.keyboard(self, moveCursorByLine: stickPush > 0) }
+        else { delegate?.keyboard(self, moveCursorBy: stickPush > 0 ? n : -n) }
         if haptics { tick() }
     }
 
@@ -923,9 +934,9 @@ final class CursorStick: UIView {
     var keyColor: UIColor = .white { didSet { if keyColor != oldValue { restyle() } } }
     var dark = false { didSet { if dark != oldValue { restyle() } } }
     var pressed = false { didSet { if pressed != oldValue { restyle() } } }
-    /// How far the stick is pushed, in points of the finger's travel, right = +. The ball leans a little: it stays
-    /// on its socket, between the keys beside it.
-    var lean: CGFloat = 0 { didSet { place() } }
+    /// How far the stick is pushed, in points of the finger's travel, right and down = +. The ball leans a little: it
+    /// stays on its socket, between the keys around it.
+    var lean = CGPoint.zero { didSet { place() } }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -956,14 +967,14 @@ final class CursorStick: UIView {
     private func place() {
         let full = KeyboardView.stickDead + 36   // KeyboardView.stickSpeed's full push
         let reach = (bounds.width - ball.bounds.width) / 2   // to the socket's rim
-        ball.center = CGPoint(x: bounds.midX + reach * min(max(lean / full, -1), 1), y: bounds.midY)
+        ball.center = CGPoint(x: bounds.midX + reach * min(max(lean.x / full, -1), 1), y: bounds.midY + reach * min(max(lean.y / full, -1), 1))
     }
 
     /// Let go: back to the middle with a small bounce.
     func springBack() {
-        guard lean != 0 else { return }
+        guard lean != .zero else { return }
         UIView.animate(withDuration: 0.3, delay: 0, usingSpringWithDamping: 0.5, initialSpringVelocity: 0, options: [.allowUserInteraction]) {
-            self.lean = 0
+            self.lean = .zero
         }
     }
 }

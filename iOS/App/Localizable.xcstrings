@@ -887,19 +887,19 @@
         }
       }
     },
-    "Tách đôi, lượn sóng: các hàng chữ tách làm hai nửa, mỗi nửa cong theo đường quét của ngón cái, để hai ngón cái với tới phím dễ hơn khi gõ bằng hai tay. Giữa hai nửa có một cần điều khiển: đẩy sang trái hoặc phải để di chuyển con trỏ, đẩy càng xa con trỏ chạy càng nhanh." : {
+    "Tách đôi, lượn sóng: các hàng chữ tách làm hai nửa, mỗi nửa cong theo đường quét của ngón cái, để hai ngón cái với tới phím dễ hơn khi gõ bằng hai tay. Giữa hai nửa có một cần điều khiển: đẩy sang trái hoặc phải để di chuyển con trỏ, đẩy lên hoặc xuống để sang dòng trên hoặc dòng dưới; đẩy càng xa con trỏ chạy càng nhanh." : {
       "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Split wave: the letter rows part in the middle, and each half curves along the sweep of your thumb, so both thumbs reach the keys more easily when you type with two hands. Between the halves is a joystick: push it left or right to move the cursor, further to move it faster."
+            "value" : "Split wave: the letter rows part in the middle, and each half curves along the sweep of your thumb, so both thumbs reach the keys more easily when you type with two hands. Between the halves is a joystick: push it left or right to move the cursor, up or down to go to the line above or below; push further to move faster."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tách đôi, lượn sóng: các hàng chữ tách làm hai nửa, mỗi nửa cong theo đường quét của ngón cái, để hai ngón cái với tới phím dễ hơn khi gõ bằng hai tay. Giữa hai nửa có một cần điều khiển: đẩy sang trái hoặc phải để di chuyển con trỏ, đẩy càng xa con trỏ chạy càng nhanh."
+            "value" : "Tách đôi, lượn sóng: các hàng chữ tách làm hai nửa, mỗi nửa cong theo đường quét của ngón cái, để hai ngón cái với tới phím dễ hơn khi gõ bằng hai tay. Giữa hai nửa có một cần điều khiển: đẩy sang trái hoặc phải để di chuyển con trỏ, đẩy lên hoặc xuống để sang dòng trên hoặc dòng dưới; đẩy càng xa con trỏ chạy càng nhanh."
           }
         }
       }

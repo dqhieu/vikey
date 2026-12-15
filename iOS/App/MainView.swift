@@ -92,7 +92,7 @@ struct MainView: View {
                     Picker(selection: $keyLayout) {
                         Text("Thường").tag(0)
                         Text("Tách đôi, lượn sóng").tag(1)
-                    } label: { Tip("Bố cục phím", "Tách đôi, lượn sóng: các hàng chữ tách làm hai nửa, mỗi nửa cong theo đường quét của ngón cái, để hai ngón cái với tới phím dễ hơn khi gõ bằng hai tay. Giữa hai nửa có một cần điều khiển: đẩy sang trái hoặc phải để di chuyển con trỏ, đẩy càng xa con trỏ chạy càng nhanh.") }
+                    } label: { Tip("Bố cục phím", "Tách đôi, lượn sóng: các hàng chữ tách làm hai nửa, mỗi nửa cong theo đường quét của ngón cái, để hai ngón cái với tới phím dễ hơn khi gõ bằng hai tay. Giữa hai nửa có một cần điều khiển: đẩy sang trái hoặc phải để di chuyển con trỏ, đẩy lên hoặc xuống để sang dòng trên hoặc dòng dưới; đẩy càng xa con trỏ chạy càng nhanh.") }
                     Toggle(isOn: $suggestions) { Tip("Gợi ý từ", "Hiện các từ gợi ý phía trên bàn phím, cả tiếng Việt lẫn tiếng Anh. Chạm vào một từ để dùng nó.") }
                     Toggle(isOn: $autoCorrect) { Tip("Tự sửa lỗi gõ", "Khi bạn chạm lệch phím (\"teh\" thay vì \"the\"), Vikey sửa từ đó khi bạn bấm phím cách. Bấm xoá ngay sau đó để giữ lại từ bạn gõ.") }
                     Toggle(isOn: $autoCap) { Tip("Tự viết hoa", "Chữ đầu tiên của câu được viết hoa, như bàn phím của iPhone.") }
